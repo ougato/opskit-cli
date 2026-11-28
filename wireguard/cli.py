@@ -1,26 +1,10 @@
 """Official WireGuard server CLI; immutable public keys identify peers."""
-import json
-
 import typer
 from rich.markup import escape
 from core.cli import emit, fail, guarded
 from core.i18n import t
 from wireguard import server
-
-
-def _read_token_input(token_file: str) -> str:
-    from core.cli_secrets import read_secret_file
-
-    value = read_secret_file(token_file)
-    if not value.startswith("{"):
-        return value
-    try:
-        payload = json.loads(value)
-    except (ValueError, RecursionError):
-        raise ValueError(t("wireguard.error.token_export_invalid")) from None
-    if not isinstance(payload.get("token"), str) or not payload["token"].strip():
-        raise ValueError(t("wireguard.error.token_export_invalid"))
-    return payload["token"]
+from wireguard.token import read_token_input
 
 
 def register(app, context_settings, ct):
@@ -85,7 +69,7 @@ def register(app, context_settings, ct):
     @guarded
     def validate_token(token_file: str = typer.Option(..., "--token-file", help=ct("wg_token_file"))):
         from wireguard.token import decode_client_token
-        data = decode_client_token(_read_token_input(token_file))
+        data = decode_client_token(read_token_input(token_file))
         emit({"valid": True, "label": data["label"]})
 
     @tunnel.command("add", help=ct("wg_add_tunnel"))
@@ -93,14 +77,14 @@ def register(app, context_settings, ct):
     def add_tunnel(token_file: str = typer.Option(..., "--token-file", help=ct("wg_token_file"))):
         supported()
         from wireguard import client
-        client_operation(client.install_client, token=_read_token_input(token_file))
+        client_operation(client.install_client, token=read_token_input(token_file))
 
     @tunnel.command("update-token", help=ct("wg_update_token"))
     @guarded
     def update_token(tunnel_id: str, token_file: str = typer.Option(..., "--token-file", help=ct("wg_token_file"))):
         supported()
         from wireguard import client
-        client_operation(client.update_client_token, breadcrumb=["OpsKit", "wireguard"], tunnel_id=tunnel_id, token=_read_token_input(token_file))
+        client_operation(client.update_client_token, breadcrumb=["OpsKit", "wireguard"], tunnel_id=tunnel_id, token=read_token_input(token_file))
 
     @tunnel.command("remove")
     @guarded

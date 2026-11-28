@@ -109,11 +109,30 @@ def _validate_token_fields(data: dict) -> None:
         _validate_dns("dns", data["dns"])
 
 
+def read_token_input(token_file: str) -> str:
+    from core.cli_secrets import read_secret_file
+
+    value = read_secret_file(token_file)
+    if not value.startswith("{"):
+        return value
+    try:
+        payload = json.loads(value)
+    except (ValueError, RecursionError):
+        raise ValueError(t("wireguard.error.token_export_invalid")) from None
+    if not isinstance(payload.get("token"), str) or not payload["token"].strip():
+        raise ValueError(t("wireguard.error.token_export_invalid"))
+    return payload["token"]
+
+
+class TunnelLabelError(ValueError):
+    """A token label cannot be used for a Linux WireGuard interface."""
+
+
 def validate_tunnel_label(label: str) -> str:
     if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", label):
-        raise ValueError(t("wireguard.error.tunnel_label_format"))
+        raise TunnelLabelError(t("wireguard.error.tunnel_label_format"))
     if len(label) > MAX_TUNNEL_LABEL_LENGTH:
-        raise ValueError(t("wireguard.error.tunnel_label_length", label=label[:32],
+        raise TunnelLabelError(t("wireguard.error.tunnel_label_length", label=label[:32],
                            length=len(label), limit=MAX_TUNNEL_LABEL_LENGTH))
     return label
 

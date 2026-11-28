@@ -69,8 +69,8 @@ def _install_direct(breadcrumb, cls, instance, version=None, token=None):
         from wireguard.token import decode_client_token
         try:
             decode_client_token(token)
-        except ValueError:
-            fail("invalid WireGuard token", 2)
+        except ValueError as exc:
+            fail(str(exc), 2)
         _check_disk_or_exit(instance)
         _resolve_deps_or_exit(instance, breadcrumb)
         from wireguard.client import install_client
