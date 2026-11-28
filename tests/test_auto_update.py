@@ -157,6 +157,15 @@ class TestWireGuardTemplates:
         assert data["inbounds"][0]["port"] == 2443
         assert data["inbounds"][0]["settings"]["clients"][0]["id"] == "test-uuid"
         assert data["inbounds"][0]["streamSettings"]["network"] == "ws"
+        assert data["outbounds"][0] == {"protocol": "blackhole", "tag": "blocked"}
+        route, = data["routing"]["rules"]
+        allow, block = data["outbounds"][1]["settings"]["finalRules"]
+        assert route["outboundTag"] == data["outbounds"][1]["tag"]
+        assert allow == {"action": "allow", "network": "udp", "ip": ["127.0.0.1/32"], "port": "3002"}
+        assert {key: route[key] for key in ("network", "ip", "port")} == {
+            key: allow[key] for key in ("network", "ip", "port")
+        }
+        assert block == {"action": "block"}
 
     def test_xray_client_config_valid_json(self):
         from wireguard.templates import xray_client_config

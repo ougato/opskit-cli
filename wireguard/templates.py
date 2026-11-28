@@ -10,15 +10,11 @@ def xray_client_config(
     local_port: int,
     wg_port: int,
     ws_path: str = "/vless-ws",
-    fake_sni: str | None = None,
 ) -> str:
     """生成 xray 客户端 config.json（VLESS + WebSocket + TLS 模式）"""
     import json
-    import random
     from core.paths import xray_log_dir
-    from wireguard.constants import SNI_WHITELIST
     _log = xray_log_dir()
-    _fake_sni = fake_sni or random.choice(SNI_WHITELIST)
     config = {
         "log": {
             "loglevel": "warning",
@@ -60,7 +56,7 @@ def xray_client_config(
                     "network": "ws",
                     "security": "tls",
                     "tlsSettings": {
-                        "serverName": _fake_sni,
+                        "serverName": sni,
                         "allowInsecure": True,
                         "fingerprint": "chrome",
                     },
@@ -214,6 +210,7 @@ def xray_server_config_ws(
     """生成 xray 服务端 config.json（VLESS + WebSocket 模式，供 nginx 反代）"""
     import json
     from core.paths import xray_log_dir
+    from wireguard.constants import WG_UDP_PORT
     _log = xray_log_dir()
     config = {
         "log": {
@@ -241,11 +238,24 @@ def xray_server_config_ws(
             }
         ],
         "outbounds": [
+            {"protocol": "blackhole", "tag": "blocked"},
             {
                 "protocol": "freedom",
-                "tag": "direct",
+                "tag": "wireguard",
+                "settings": {
+                    "finalRules": [
+                        {"action": "allow", "ip": ["127.0.0.1/32"], "network": "udp", "port": str(WG_UDP_PORT)},
+                        {"action": "block"},
+                    ],
+                },
             },
         ],
+        "routing": {
+            "rules": [
+                {"type": "field", "ip": ["127.0.0.1/32"], "network": "udp",
+                 "port": str(WG_UDP_PORT), "outboundTag": "wireguard"},
+            ],
+        },
     }
     return json.dumps(config, indent=2, ensure_ascii=False)
 

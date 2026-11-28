@@ -113,3 +113,60 @@ def test_nginx_install_uses_activity_stage_without_percentage_callback(monkeypat
 
     server._setup_nginx("debian", "install", "example.test", 443, "/unused", "/ws")
     assert calls == ["install", "configure"]
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_server_wizard_retries_each_invalid_field(monkeypatch, lang):
+    from contextlib import nullcontext
+    from core import i18n, prompt, sdk, theme
+    from wireguard import server
+
+    monkeypatch.setattr(i18n, "_current", i18n._flatten(i18n._load_lang(lang)))
+    monkeypatch.setattr(server, "_detect_public_ip", lambda: "")
+    monkeypatch.setattr(sdk, "waiting", lambda message: nullcontext())
+    answers = iter(["bad domain", "wg.example.com", "bad ip", "192.0.2.1",
+                    "255", "13", "wan-tencent-jp", "wan-tx-jp"])
+    calls = []
+    errors = []
+    pauses = []
+
+    def text_input(**kwargs):
+        calls.append((kwargs["prompt"], kwargs["initial"]))
+        return next(answers)
+
+    monkeypatch.setattr(prompt, "text_input", text_input)
+    monkeypatch.setattr(prompt, "pause", lambda: pauses.append(True))
+    monkeypatch.setattr(theme, "print_error", errors.append)
+
+    assert server._prompt_server_inputs([], {}) == ("wg.example.com", "192.0.2.1", 13, "wan-tx-jp")
+    fields = ["input_domain", "input_public_ip", "input_vpn_octet3", "input_tunnel_label"]
+    assert calls[::2] == [(i18n.t(f"wireguard.{field}"), "") for field in fields]
+    assert calls[1::2] == [(i18n.t(f"wireguard.{field}"), invalid) for field, invalid in
+                           zip(fields, ["bad domain", "bad ip", "255", "wan-tencent-jp"])]
+    assert len(pauses) == 4
+    assert errors[-1] == i18n.t("wireguard.error.tunnel_label_length",
+                                label="wan-tencent-jp", length=14, limit=12)
+
+
+def test_server_wizard_escape_returns_to_previous_visible_field(monkeypatch):
+    from contextlib import nullcontext
+    from core import i18n, prompt, sdk
+    from wireguard import server
+
+    monkeypatch.setattr(server, "_detect_public_ip", lambda: "192.0.2.1")
+    monkeypatch.setattr(sdk, "waiting", lambda message: nullcontext())
+    answers = iter(["wg.example.com", "13", None, "20", "wan-jp"])
+    calls = []
+
+    def text_input(**kwargs):
+        calls.append(kwargs["prompt"])
+        answer = next(answers)
+        if answer is None:
+            raise prompt.UserCancel
+        return answer
+
+    monkeypatch.setattr(prompt, "text_input", text_input)
+    assert server._prompt_server_inputs([], {}) == ("wg.example.com", "192.0.2.1", 20, "wan-jp")
+    assert calls == [i18n.t(f"wireguard.{field}") for field in
+                     ["input_domain", "input_vpn_octet3", "input_tunnel_label",
+                      "input_vpn_octet3", "input_tunnel_label"]]

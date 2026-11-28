@@ -128,16 +128,19 @@ def register(sw_app: typer.Typer, translate, host: SoftwareHost):
         token: str = typer.Option("", "--token", "-t", help=_ct("sw_token")),
         version: str = typer.Option("", "--version", "-v", help=_ct("sw_version")),
         install_location: str = typer.Option(None, "--install-location", help=_ct("sw_install_location")),
-        token_file: str = typer.Option("", "--token-file", help="Read WireGuard token from file or - for stdin"),
+        token_file: str = typer.Option("", "--token-file", help=_ct("wg_token_file")),
         config_file: str = typer.Option("", "--config", help="Official installation YAML"),
     ) -> None:
         if config_file:
             from core.cli import emit, fail
             from software.install_config import load_options, install
+            from wireguard.token import TunnelLabelError
             if token or token_file or version or install_location is not None or not name:
                 fail("--config conflicts with token/version or missing software name", 2)
             try:
                 options = load_options(name, config_file)
+            except TunnelLabelError as exc:
+                fail(str(exc), 2)
             except (OSError, ValueError):
                 fail("invalid installation config", 2)
             cls, instance = host._get_recipe_for_direct(name)
@@ -157,9 +160,9 @@ def register(sw_app: typer.Typer, translate, host: SoftwareHost):
             if token or name != "wg_client":
                 from core.cli import fail
                 fail("--token-file requires wg_client and conflicts with --token", 2)
-            from core.cli_secrets import read_secret_file
+            from wireguard.token import read_token_input
             try:
-                token = read_secret_file(token_file)
+                token = read_token_input(token_file)
             except (OSError, ValueError):
                 from core.cli import fail
                 fail("unable to read token input", 2)

@@ -48,21 +48,6 @@ XRAY_WS_PATH = "/vless-ws"
 XRAY_WS_PORT = 2443
 ACME_CERT_DIR = str(_nginx_ssl_dir())
 
-# ─── SNI 伪装域名白名单（VLESS+WS+TLS 用，从中随机选取 tlsSettings.serverName）──
-SNI_WHITELIST = [
-    "www.microsoft.com",
-    "www.apple.com",
-    "update.microsoft.com",
-    "www.amazon.com",
-    "www.samsung.com",
-    "www.nvidia.com",
-    "www.intel.com",
-    "addons.mozilla.org",
-    "www.mozilla.org",
-    "www.hp.com",
-    "www.dell.com",
-]
-
 # ─── 多隧道客户端端口分配范围 ────────────────────────────────────────────────
 CLIENT_XRAY_LOCAL_PORT_MIN = 4000
 CLIENT_XRAY_LOCAL_PORT_MAX = 4099

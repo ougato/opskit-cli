@@ -348,27 +348,6 @@ class TestNextPeerIp:
         assert result == f"10.10.10.{VPN_PEER_IP_START}/32"
 
 
-# ─── SNI 白名单 ───────────────────────────────────────────────────────────────
-
-class TestSniWhitelist:
-    """SNI 白名单完整性测试"""
-
-    def test_not_empty(self):
-        from wireguard.constants import SNI_WHITELIST
-        assert len(SNI_WHITELIST) > 0
-
-    def test_no_sensitive_domains(self):
-        from wireguard.constants import SNI_WHITELIST
-        sensitive = {"dl.google.com", "www.cloudflare.com"}
-        assert not sensitive & set(SNI_WHITELIST), \
-            f"敏感域名不应出现在白名单中: {sensitive & set(SNI_WHITELIST)}"
-
-    def test_all_are_strings(self):
-        from wireguard.constants import SNI_WHITELIST
-        for d in SNI_WHITELIST:
-            assert isinstance(d, str) and "." in d, f"非法域名: {d!r}"
-
-
 # ─── wg_server_config 动态子网 ───────────────────────────────────────────────
 
 class TestWgServerConfig:
@@ -411,34 +390,7 @@ class TestXrayServerDiagnose:
         )
 
 
-# ─── xray_client_config 随机 SNI ─────────────────────────────────────────────
-
 class TestXrayClientConfig:
-    """xray_client_config 随机 SNI 测试"""
-
-    def test_fake_sni_from_whitelist(self):
-        from wireguard.templates import xray_client_config
-        from wireguard.constants import SNI_WHITELIST
-        cfg_str = xray_client_config(
-            server_ip="192.0.2.1",
-            sni="example.com", server_port=443, uuid="u-u-u-u",
-            local_port=4000, wg_port=3002,
-        )
-        cfg = json.loads(cfg_str)
-        tls = cfg["outbounds"][0]["streamSettings"]["tlsSettings"]
-        assert tls["serverName"] in SNI_WHITELIST
-
-    def test_explicit_fake_sni(self):
-        from wireguard.templates import xray_client_config
-        cfg_str = xray_client_config(
-            server_ip="192.0.2.1",
-            sni="example.com", server_port=443, uuid="u-u-u-u",
-            local_port=4000, wg_port=3002, fake_sni="www.microsoft.com",
-        )
-        cfg = json.loads(cfg_str)
-        tls = cfg["outbounds"][0]["streamSettings"]["tlsSettings"]
-        assert tls["serverName"] == "www.microsoft.com"
-
     def test_host_uses_sni(self):
         from wireguard.templates import xray_client_config
         cfg_str = xray_client_config(
@@ -451,3 +403,4 @@ class TestXrayClientConfig:
         assert outbound["settings"]["vnext"][0]["address"] == "192.0.2.1"
         ws = outbound["streamSettings"]["wsSettings"]
         assert ws["host"] == "my.domain.com"
+        assert outbound["streamSettings"]["tlsSettings"]["serverName"] == "my.domain.com"
