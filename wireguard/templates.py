@@ -210,6 +210,7 @@ def xray_server_config_ws(
     """生成 xray 服务端 config.json（VLESS + WebSocket 模式，供 nginx 反代）"""
     import json
     from core.paths import xray_log_dir
+    from wireguard.constants import WG_UDP_PORT
     _log = xray_log_dir()
     config = {
         "log": {
@@ -237,11 +238,24 @@ def xray_server_config_ws(
             }
         ],
         "outbounds": [
+            {"protocol": "blackhole", "tag": "blocked"},
             {
                 "protocol": "freedom",
-                "tag": "direct",
+                "tag": "wireguard",
+                "settings": {
+                    "finalRules": [
+                        {"action": "allow", "ip": ["127.0.0.1/32"], "network": "udp", "port": str(WG_UDP_PORT)},
+                        {"action": "block"},
+                    ],
+                },
             },
         ],
+        "routing": {
+            "rules": [
+                {"type": "field", "ip": ["127.0.0.1/32"], "network": "udp",
+                 "port": str(WG_UDP_PORT), "outboundTag": "wireguard"},
+            ],
+        },
     }
     return json.dumps(config, indent=2, ensure_ascii=False)
 
