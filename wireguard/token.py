@@ -128,6 +128,12 @@ class TunnelLabelError(ValueError):
     """A token label cannot be used for a Linux WireGuard interface."""
 
 
+def validate_server_domain(domain: str) -> str:
+    if not isinstance(domain, str) or not _DOMAIN_RE.fullmatch(domain):
+        raise ValueError(t("wireguard.domain_invalid"))
+    return domain
+
+
 def validate_tunnel_label(label: str) -> str:
     if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", label):
         raise TunnelLabelError(t("wireguard.error.tunnel_label_format"))

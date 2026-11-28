@@ -55,10 +55,9 @@ def wireguard_options(options: dict, directory: Path) -> dict:
     import re
     import ipaddress
     from wireguard.constants import VPN_DEFAULT_OCTET3
-    from wireguard.token import validate_tunnel_label
+    from wireguard.token import validate_server_domain, validate_tunnel_label
     result = {"subnet_octet": VPN_DEFAULT_OCTET3, "label": "server", **options}
-    if not isinstance(result["domain"], str) or not re.fullmatch(r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", result["domain"]):
-        raise ValueError("invalid certificate domain")
+    validate_server_domain(result["domain"])
     if not isinstance(result["public_ip"], str) or ipaddress.ip_address(result["public_ip"]).version != 4:
         raise ValueError("public_ip must be IPv4")
     if type(result["subnet_octet"]) is not int or not 1 <= result["subnet_octet"] <= 254:

@@ -169,12 +169,67 @@ def _setup_dnsmasq(vpn_gateway: str, base_domain: str, os_id: str) -> None:
                 check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def _prompt_server_inputs(breadcrumb: list[str], config: dict) -> tuple[str, str, int, str]:
+    from functools import partial
+    from ipaddress import ip_address
+
+    from core.i18n import t
+    from core.prompt import pause, text_input
+    from core.sdk import input_steps, waiting
+    from core.theme import print_error
+    from wireguard.constants import VPN_DEFAULT_OCTET3
+    from wireguard.token import validate_server_domain
+
+    def ask(key, default, validate, previous):
+        default = str(previous if previous is not None else default)
+        initial = ""
+        while True:
+            value = text_input(
+                breadcrumb=breadcrumb, prompt=t(key),
+                default="" if initial else default, initial=initial, theme_key="software",
+            ).strip()
+            try:
+                return validate(value)
+            except ValueError as exc:
+                print_error(str(exc))
+                pause()
+                initial = value if value.isprintable() else ""
+
+    def validate_ip(value):
+        try:
+            return str(ip_address(value))
+        except ValueError:
+            raise ValueError(t("wireguard.public_ip_invalid")) from None
+
+    def validate_octet(value):
+        try:
+            octet = int(value)
+        except ValueError:
+            octet = 0
+        if not 1 <= octet <= 254:
+            raise ValueError(t("wireguard.input_vpn_octet3_invalid"))
+        return octet
+
+    with waiting(t("wireguard.detect_public_ip")):
+        detected_ip = _detect_public_ip()
+
+    domain_step = partial(ask, "wireguard.input_domain", config.get("domain") or "", validate_server_domain)
+    octet_step = partial(ask, "wireguard.input_vpn_octet3", config.get("octet3", VPN_DEFAULT_OCTET3), validate_octet)
+    label_step = partial(ask, "wireguard.input_tunnel_label", config.get("tunnel_label") or "server", validate_tunnel_label)
+    if detected_ip:
+        domain, octet, label = input_steps(domain_step, octet_step, label_step)
+        return domain, detected_ip, octet, label
+
+    ip_step = partial(ask, "wireguard.input_public_ip", "", validate_ip)
+    return input_steps(domain_step, ip_step, octet_step, label_step)
+
+
 def install_server(options: dict | None = None) -> dict | None:
     """公网服务端安装向导"""
     from core.i18n import t
     from core.theme import print_action_title
     from core.progress import MultiStepProgress
-    from core.prompt import pause, clear_screen, text_input, UserCancel
+    from core.prompt import pause, clear_screen, UserCancel
     from wireguard.constants import (
         XRAY_REALITY_PORT,
         WG_UDP_PORT,
@@ -182,7 +237,7 @@ def install_server(options: dict | None = None) -> dict | None:
         NGINX_VLESS_WS_CONF,
         XRAY_WS_PORT, XRAY_WS_PATH, ACME_CERT_DIR,
         VPN_CLIENT_IP_START,
-        VPN_SUBNET_TPL, VPN_GW_TPL, VPN_DEFAULT_OCTET3,
+        VPN_SUBNET_TPL, VPN_GW_TPL,
     )
     from wireguard.utils import (
         gen_wg_keypair, gen_wg_psk, gen_xray_keypair, gen_uuid, gen_short_id,
@@ -200,9 +255,6 @@ def install_server(options: dict | None = None) -> dict | None:
     from core.config import load_config, set_config_value
     _cfg = load_config()
     _wg_cfg = _cfg.get("wireguard") or {}
-    _saved_domain = _wg_cfg.get("domain") or ""
-    _saved_octet3 = _wg_cfg.get("octet3")
-    _saved_label  = _wg_cfg.get("tunnel_label") or ""
 
     if options is not None:
         from core.platform import get_platform
@@ -215,88 +267,15 @@ def install_server(options: dict | None = None) -> dict | None:
         cert_email = options["acme_email"]
         _octet3 = options["subnet_octet"]
         tunnel_label = validate_tunnel_label(options["label"])
-        vpn_subnet = VPN_SUBNET_TPL.format(octet3=_octet3)
-        vpn_gateway = VPN_GW_TPL.format(octet3=_octet3)
     else:
-        # ── 收集输入 ─────────────────────────────────────────────────────────────
-        from core.theme import print_warning
-        while True:
-            try:
-                sni = text_input(
-                    breadcrumb=breadcrumb,
-                    prompt=t("wireguard.input_domain"),
-                    default=_saved_domain,
-                    theme_key="software",
-                )
-            except UserCancel:
-                return
-            if sni and sni.strip():
-                break
-            # 输入为空时停留在当前步骤重新提示，不返回上一层。
-            print_warning(t("wireguard.domain_required"))
-            pause()
-        sni = sni.strip()
-        cert_email = _get_acme_email()
-
-        public_ip = _detect_public_ip()
-        if not public_ip:
-            try:
-                public_ip = text_input(
-                    breadcrumb=breadcrumb,
-                    prompt=t("wireguard.input_public_ip"),
-                    theme_key="software",
-                )
-            except UserCancel:
-                return
-            if not public_ip or not public_ip.strip():
-                from core.theme import print_error
-                print_error(t("wireguard.public_ip_required"))
-                pause()
-                return
-            public_ip = public_ip.strip()
-
-        # ── 输入 VPN 子网第三段（1~254）────────────────────────────────────────
-        _default_octet3 = _saved_octet3 if _saved_octet3 is not None else VPN_DEFAULT_OCTET3
-        _octet3 = _default_octet3
-        while True:
-            try:
-                _octet3_raw = text_input(
-                    breadcrumb=breadcrumb,
-                    prompt=t("wireguard.input_vpn_octet3"),
-                    default=str(_default_octet3),
-                    theme_key="software",
-                )
-            except UserCancel:
-                return
-            _raw = (_octet3_raw or "").strip() or str(_default_octet3)
-            try:
-                _val = int(_raw)
-                if 1 <= _val <= 254:
-                    _octet3 = _val
-                    break
-            except ValueError:
-                pass
-            from core.theme import print_error as _pe
-            _pe(t("wireguard.input_vpn_octet3_invalid"))
-
-        vpn_subnet = VPN_SUBNET_TPL.format(octet3=_octet3)
-        vpn_gateway = VPN_GW_TPL.format(octet3=_octet3)
-
-        # ── 输入隧道名称 ──────────────────────────────────────────────────────
-        _default_label = _saved_label or "server"
         try:
-            _label_raw = text_input(
-                breadcrumb=breadcrumb,
-                prompt=t("wireguard.input_tunnel_label"),
-                default=_default_label,
-                theme_key="software",
-            )
+            sni, public_ip, _octet3, tunnel_label = _prompt_server_inputs(breadcrumb, _wg_cfg)
         except UserCancel:
             return
-        try:
-            tunnel_label = validate_tunnel_label((_label_raw or _default_label).strip())
-        except ValueError as exc:
-            raise InstallError(str(exc)) from exc
+        cert_email = _get_acme_email()
+
+    vpn_subnet = VPN_SUBNET_TPL.format(octet3=_octet3)
+    vpn_gateway = VPN_GW_TPL.format(octet3=_octet3)
 
     iface = detect_default_iface()
     wg_port = WG_UDP_PORT
